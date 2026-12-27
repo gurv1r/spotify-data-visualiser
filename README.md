@@ -7,7 +7,7 @@ The project demonstrates schema normalization, explicit data-quality accounting,
 ## Try it with fictional data
 
 ```bash
-git clone https://github.com/gurv1r/spotify-data-visualiser.git
+git clone https://github.com/sfxwave/spotify-data-visualiser.git
 cd spotify-data-visualiser
 python examples/generate_demo.py
 python -m spotify_visualiser reports/demo-input.json --format html --output reports/demo.html
