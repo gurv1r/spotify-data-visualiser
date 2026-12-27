@@ -1,9 +1,4 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
-    <img src="docs/logo-light.svg" width="380" alt="Spotify Data Visualiser">
-  </picture>
-</h1>
+<h1 align="center"><img src="docs/banner.svg" alt="Spotify Data Visualiser: your listening history, charted offline" width="100%"></h1>
 
 An offline analytics pipeline that turns Spotify account and extended streaming exports into reproducible listening reports. Built in Python 3.11+ with **zero runtime dependencies**.
 
