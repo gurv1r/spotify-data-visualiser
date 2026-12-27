@@ -10,15 +10,40 @@ from zoneinfo import ZoneInfo
 from .models import Dataset, Play
 
 
-def _streak(days: list[date]) -> int:
+def _streak(days: list[date]) -> tuple[int, date | None]:
+    """Length and first day of the longest run; the earliest run wins a tie."""
     longest = current = 0
+    began: date | None = None
     previous: date | None = None
     for day in days:
         adjacent = previous is not None and day - previous == timedelta(days=1)
         current = current + 1 if adjacent else 1
-        longest = max(longest, current)
+        if current > longest:
+            longest, began = current, day - timedelta(days=current - 1)
         previous = day
-    return longest
+    return longest, began
+
+
+def _monthly(
+    trend: list[dict[str, Any]], plays: Counter[str], first_heard: dict[str, date]
+) -> list[dict[str, Any]]:
+    """Calendar months spanned by the daily series, including silent ones."""
+    milliseconds: Counter[str] = Counter()
+    months: dict[str, None] = {}
+    for row in trend:
+        month = row["date"][:7]
+        months[month] = None
+        milliseconds[month] += row["milliseconds"]
+    discovered = Counter(day.isoformat()[:7] for day in first_heard.values())
+    return [
+        {
+            "month": month,
+            "milliseconds": milliseconds[month],
+            "plays": plays[month],
+            "new_artists": discovered[month],
+        }
+        for month in months
+    ]
 
 
 def analyse(
@@ -48,6 +73,8 @@ def analyse(
     artist_ms: Counter[str] = Counter()
     artist_count: Counter[str] = Counter()
     daily: Counter[str] = Counter()
+    month_count: Counter[str] = Counter()
+    first_heard: dict[str, date] = {}
     hourly = [[0 for _ in range(24)] for _ in range(7)]
     for play in plays:
         key = (play.track, play.artist)
@@ -56,15 +83,19 @@ def analyse(
         artist_ms[play.artist] += play.milliseconds
         artist_count[play.artist] += 1
         local = play.ended_at.astimezone(zone)
-        daily[local.date().isoformat()] += play.milliseconds
+        day = local.date()
+        daily[day.isoformat()] += play.milliseconds
+        month_count[day.isoformat()[:7]] += 1
+        first_heard[play.artist] = min(first_heard.get(play.artist, day), day)
         hourly[local.weekday()][local.hour] += play.milliseconds
     days = sorted(date.fromisoformat(d) for d in daily)
-    trend = []
+    trend: list[dict[str, Any]] = []
     if days:
         for offset in range((days[-1] - days[0]).days + 1):
             day = days[0] + timedelta(days=offset)
             trend.append({"date": day.isoformat(), "milliseconds": daily[day.isoformat()]})
     sessions = _sessions(plays, session_gap_minutes)
+    streak, streak_start = _streak(days)
     entropy = -sum((n / len(plays)) * math.log2(n / len(plays)) for n in artist_count.values())
     total = sum(p.milliseconds for p in plays)
     return {
@@ -86,13 +117,19 @@ def analyse(
             "unique_artists": len(artist_ms),
             "active_days": len(days),
             "calendar_days": len(trend),
-            "longest_streak_days": _streak(days),
+            "longest_streak_days": streak,
             "artist_entropy_bits": entropy,
             "effective_artists": 2**entropy if plays else 0.0,
             "top_artist_share": max(artist_ms.values(), default=0) / total if total else 0.0,
             "session_count": len(sessions),
             "first_date": days[0].isoformat() if days else None,
             "last_date": days[-1].isoformat() if days else None,
+        },
+        "highlights": {
+            # max() keeps the first of equals, so ties resolve to the earliest.
+            "busiest_day": max(trend, key=lambda d: d["milliseconds"], default=None),
+            "longest_session": max(sessions, key=lambda s: s["milliseconds"], default=None),
+            "longest_streak_start": streak_start.isoformat() if streak_start else None,
         },
         "tracks": [
             {"track": t, "artist": a, "milliseconds": track_ms[t, a], "plays": track_count[t, a]}
@@ -103,6 +140,7 @@ def analyse(
             for a in sorted(artist_ms, key=lambda k: (-artist_ms[k], k))[:top]
         ],
         "daily": trend,
+        "monthly": _monthly(trend, month_count, first_heard),
         "weekday_hour_ms": hourly,
         "sessions": sessions,
     }

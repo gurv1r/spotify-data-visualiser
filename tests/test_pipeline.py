@@ -3,16 +3,18 @@ import io
 import json
 import math
 import random
+import re
 import tempfile
 import unittest
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from xml.etree import ElementTree
 
 from spotify_visualiser.analytics import analyse
 from spotify_visualiser.cli import main
 from spotify_visualiser.ingest import DataError, discover, load, normalize
 from spotify_visualiser.models import Audit, Dataset, Play
-from spotify_visualiser.report import html_report, json_report
+from spotify_visualiser.report import _thresholds, _ticks, html_report, json_report
 
 
 def account(**changes):
@@ -204,10 +206,33 @@ class AnalyticsTests(unittest.TestCase):
         )
         r = analyse(Dataset(plays, Audit()), top=100)
         expected = sum(p.milliseconds for p in plays)
-        for values in (r["tracks"], r["artists"], r["daily"], r["sessions"]):
+        for values in (r["tracks"], r["artists"], r["daily"], r["monthly"], r["sessions"]):
             self.assertEqual(sum(v["milliseconds"] for v in values), expected)
         self.assertEqual(sum(map(sum, r["weekday_hour_ms"])), expected)
         self.assertEqual(r["summary"]["milliseconds"], expected)
+
+    def test_monthly_series_fills_gaps_and_counts_first_appearances(self):
+        r = analyse(
+            dataset(
+                account(endTime="2024-03-02 12:00", artistName="Artist B"),
+                account(endTime="2024-01-05 12:00"),
+                account(endTime="2024-03-01 12:00"),
+            )
+        )
+        self.assertEqual(
+            [(m["month"], m["plays"], m["new_artists"]) for m in r["monthly"]],
+            [("2024-01", 1, 1), ("2024-02", 0, 0), ("2024-03", 2, 1)],
+        )
+
+    def test_highlights_prefer_the_earliest_tie(self):
+        days = (1, 2, 5, 6)
+        r = analyse(dataset(*(account(endTime=f"2024-01-{d:02} 12:00") for d in days)))
+        self.assertEqual(r["highlights"]["longest_streak_start"], "2024-01-01")
+        self.assertEqual(r["highlights"]["busiest_day"]["date"], "2024-01-01")
+        self.assertEqual(r["highlights"]["longest_session"], r["sessions"][0])
+        self.assertEqual(
+            set(analyse(dataset())["highlights"].values()), {None}, "empty data has no records"
+        )
 
     def test_deterministic_ties_and_order(self):
         rows = [account(artistName=a) for a in ("Z", "A")]
@@ -220,6 +245,40 @@ class AnalyticsTests(unittest.TestCase):
         html = html_report(analyse(dataset(account(trackName='<script>alert("x")</script>'))))
         self.assertNotIn("<script>", html)
         self.assertIn("&lt;script&gt;", html)
+
+
+class ReportTests(unittest.TestCase):
+    def test_axis_covers_the_peak_with_few_ticks(self):
+        for peak in (0.3, 1, 3, 7.5, 40, 99, 101, 1234):
+            with self.subTest(peak=peak):
+                ticks = _ticks(peak)
+                self.assertGreaterEqual(ticks[-1], peak * 0.999)
+                self.assertLessEqual(len(ticks), 5)
+
+    def test_shades_are_quartiles_of_listening_days(self):
+        self.assertEqual(_thresholds([0, 1, 2, 3, 4]), [1, 2, 3, 4])
+        self.assertEqual(_thresholds([0, 0]), [])
+
+    def test_trend_buckets_follow_history_length(self):
+        for end, unit in (("2024-01-20", "day"), ("2024-06-01", "week"), ("2027-01-01", "month")):
+            with self.subTest(end=end):
+                html = html_report(analyse(dataset(account(), account(endTime=f"{end} 12:00"))))
+                self.assertIn(f"Minutes per {unit}.", html)
+
+    def test_every_calendar_year_is_present_and_well_formed(self):
+        # 2012 is a leap year starting on a Sunday: the widest possible calendar, 54 weeks.
+        rows = (account(endTime="2012-01-01 12:00"), account(endTime="2016-12-31 12:00"))
+        html = html_report(analyse(dataset(*rows)))
+        for year in range(2012, 2017):
+            self.assertIn(f"Listening on each day of {year}", html)
+        self.assertIn("Show 2 earlier years", html)
+        for svg in re.findall(r"<svg.*?</svg>", html, re.S):
+            ElementTree.fromstring(svg)
+
+    def test_report_is_self_contained(self):
+        html = html_report(analyse(dataset(account())))
+        for marker in ("<script", "http://", "https://", "url(", "@import"):
+            self.assertNotIn(marker, html)
 
 
 class CliTests(unittest.TestCase):

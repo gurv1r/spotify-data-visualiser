@@ -33,11 +33,13 @@ Let N be accepted events, K unique track/artist groups, D calendar days spanned,
 - Storage: O(N + K + D); exact deduplication adds an O(N) hash set.
 - The activity matrix always has 168 cells.
 
-The implementation favors an inspectable dependency-free pipeline for personal exports. It is not constant-memory ingestion. An incremental parser and SQLite-backed event store would be sensible extensions if profiling real datasets demonstrates that memory is the limiting factor. Rendering every day in an SVG also grows with D.
+The implementation favors an inspectable dependency-free pipeline for personal exports. It is not constant-memory ingestion. An incremental parser and SQLite-backed event store would be sensible extensions if profiling real datasets demonstrates that memory is the limiting factor. The report's calendar draws every day, so HTML size also grows with D; the trend chart is bucketed by day, week or month instead.
 
 ## Report contract and verification
 
-JSON includes a schema version, selected parameters, the pre-filter input audit, summary statistics, truncated leaderboards, the full daily series and activity matrix, and inferred sessions. All durations remain integers in milliseconds; presentation converts to hours or minutes. Leaderboard ordering uses duration descending followed by lexical identity. JSON keys are sorted, and no wall-clock generation timestamp is included.
+JSON includes a schema version, selected parameters, the pre-filter input audit, summary statistics, highlights, truncated leaderboards, the full daily and monthly series and activity matrix, and inferred sessions. All durations remain integers in milliseconds; presentation converts to hours or minutes. Leaderboard ordering uses duration descending followed by lexical identity. JSON keys are sorted, and no wall-clock generation timestamp is included.
+
+`highlights` and `monthly` were added in 2.1.0. Existing fields are unchanged, so the schema version stays at 1.
 
 HTML contains no scripts or third-party requests. Export metadata is escaped before interpolation. The seeded demo and randomized invariant test use fixed seeds; the latter checks that track, artist, date, session, and heatmap aggregates conserve the sum of input duration. The CI matrix tests supported interpreter versions, while strict static checking focuses on package code.
 
