@@ -1,4 +1,9 @@
-# Spotify Data Visualiser
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" width="380" alt="Spotify Data Visualiser">
+  </picture>
+</h1>
 
 An offline analytics pipeline that turns Spotify account and extended streaming exports into reproducible listening reports. Built in Python 3.11+ with **zero runtime dependencies**.
 
@@ -13,11 +18,14 @@ python examples/generate_demo.py
 python -m spotify_visualiser reports/demo-input.json --format html --output reports/demo.html
 ```
 
-Open `reports/demo.html` in a browser. It is a standalone report with inline SVG charts: daily activity, artist rotation, track rankings, and a weekday/hour heatmap. No server, JavaScript, account connection, external assets, or network access is needed to generate or view it.
+Open `reports/demo.html` in a browser. It is a standalone report with inline SVG charts: listening over time, a calendar of every day, top tracks and artists, a weekday/hour heatmap, new artists by month, and personal records. It follows your system's light or dark theme and works on a phone. No server, JavaScript, account connection, external assets, or network access is needed to generate or view it.
 
-![Report preview using fictional listening history](docs/demo-desktop.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.webp">
+  <img src="docs/demo-light.webp" alt="Report preview using fictional listening history">
+</picture>
 
-The seeded generator creates fictional artists and plays across 90 days. It can be rerun to reproduce the same input. Real exports and generated reports are ignored by Git in `data/` and `reports/`.
+The seeded generator creates fictional artists and plays across 14 months. It can be rerun to reproduce the same input. Real exports and generated reports are ignored by Git in `data/` and `reports/`.
 
 ## Analyse your export
 
@@ -61,6 +69,9 @@ spotify-viz data/ --format html --output reports/listening.html
 
 - **Track identity:** `(title, artist)` prevents unrelated artists' identically named tracks from merging. Releases with the same title and artist are deliberately combined across export formats.
 - **Time series:** chronological daily totals, zero-filled inactive days, active-day counts, longest listening streak, and a timezone-aware 7 × 24 activity matrix.
+- **Trend buckets:** the report draws one bar per day for up to 62 days, per week for up to 371, then per month. Hours or minutes are chosen to suit, and the axis always starts at zero.
+- **Shading:** calendar and heatmap colours split non-zero values into quartiles, so one marathon day does not wash out the rest. The legend gives each shade's upper limit.
+- **New artists:** counted in the month an artist first appears in the selected plays. A date filter therefore changes what counts as new.
 - **Sessions:** sort inferred playback intervals and start a new session when the idle gap exceeds `--session-gap` minutes (default 30). Long tracks and overlapping intervals do not create false breaks.
 - **Diversity:** Shannon entropy of artist play counts, `H = −Σ pᵢ log₂ pᵢ`; effective artists `2ᴴ`. Equal play counts for four artists yield four effective artists. Top-artist share separately measures concentration by listening duration.
 - **Input audit:** each row is accounted for as accepted, invalid, non-music, or a removed duplicate. Counts describe ingestion before report filters. Up to five error examples include source filenames and row numbers.
@@ -102,7 +113,7 @@ ruff format --check .
 mypy spotify_visualiser
 ```
 
-The suite includes mixed-schema normalization, corrupt input, exact deduplication, DST's repeated hour, inclusive date filters, overlapping playback intervals, output overwrite protection, HTML injection prevention, and randomized conservation of duration across every aggregation. CI runs tests and a packaged CLI smoke test on Python 3.11–3.14, plus Ruff and strict mypy checks.
+The suite includes mixed-schema normalization, corrupt input, exact deduplication, DST's repeated hour, inclusive date filters, overlapping playback intervals, output overwrite protection, HTML injection prevention, leap-year calendars, axis scaling, and randomized conservation of duration across every aggregation. CI runs tests and a packaged CLI smoke test on Python 3.11–3.14, plus Ruff and strict mypy checks.
 
 To measure the analytical core on synthetic records:
 
@@ -117,5 +128,7 @@ It reports wall time and traced Python allocation peak. Input generation is excl
 A play is an export event, not a Spotify-qualified stream. Timezone-naive account timestamps are assumed UTC; `--timezone` changes reporting buckets, not that input assumption. Each event's entire duration is attributed to its ending date/hour. Missing metadata cannot establish whether a null record was a podcast, unavailable track, or another content type. Sessions are estimates and simultaneous activity may double-count time. Exact deduplication is opt-in because identical rows may be legitimate events; rows with differing URI metadata are not exact duplicates.
 
 History is held in memory and sorted; this is not a streaming database. Reports contain listening metadata and should be shared deliberately. No genre, audio-feature, or recommendation claims are made because exported histories do not provide those features.
+
+This is an independent project, not affiliated with or endorsed by Spotify.
 
 Licensed under [GNU GPL v3](LICENSE).
